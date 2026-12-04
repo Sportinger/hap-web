@@ -1,6 +1,6 @@
 # hap-web
 
-[![CI](https://github.com/Sportinger/hap-web/actions/workflows/ci.yml/badge.svg)](https://github.com/Sportinger/hap-web/actions/workflows/ci.yml)
+[![npm](https://img.shields.io/npm/v/hap-web)](https://www.npmjs.com/package/hap-web) [![CI](https://github.com/Sportinger/hap-web/actions/workflows/ci.yml/badge.svg)](https://github.com/Sportinger/hap-web/actions/workflows/ci.yml)
 
 HAP video in the browser: encode on WebGPU or the CPU, decode to RGBA or straight into GPU textures, read and write QuickTime files. No FFmpeg, no server, no dependencies.
 

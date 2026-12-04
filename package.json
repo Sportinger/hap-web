@@ -1,0 +1,70 @@
+{
+  "name": "hap-web",
+  "version": "0.1.0",
+  "description": "HAP video in the browser: WebGPU and CPU encoder, decoder, QuickTime reader and writer. No FFmpeg, no server, no dependencies.",
+  "license": "MIT",
+  "author": "Jan Roman Kuskowski",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Sportinger/hap-web.git"
+  },
+  "keywords": [
+    "hap",
+    "hap-q",
+    "vidvox",
+    "video",
+    "codec",
+    "webgpu",
+    "dxt",
+    "bc1",
+    "bc3",
+    "snappy",
+    "quicktime",
+    "mov",
+    "vj",
+    "media-server"
+  ],
+  "type": "module",
+  "sideEffects": false,
+  "main": "./dist/index.js",
+  "module": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "build": "node scripts/build-worker.mjs && rm -rf dist && tsc -p tsconfig.build.json",
+    "typecheck": "node scripts/build-worker.mjs --check && tsc -p tsconfig.json --noEmit",
+    "test": "vitest run",
+    "test:browser": "node scripts/browser-test.mjs"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "@webgpu/types": "^0.1.74",
+    "esbuild": "^0.28.2",
+    "playwright-core": "^1.65.2",
+    "typescript": "^5.9.3",
+    "vite": "^7.3.8",
+    "vitest": "^3.2.7"
+  },
+  "homepage": "https://github.com/Sportinger/hap-web#readme",
+  "peerDependencies": {
+    "@webgpu/types": "*"
+  },
+  "peerDependenciesMeta": {
+    "@webgpu/types": {
+      "optional": true
+    }
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}

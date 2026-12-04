@@ -152,4 +152,4 @@ npm run test:package   # installs the packed tarball and uses it like a consumer
 
 ## License
 
-MIT. HAP is by Vidvox ([specification](https://github.com/Vidvox/hap)). The code was written for MasterSelects and extracted from it.
+MIT. HAP is by Vidvox, who publish the [specification](https://github.com/Vidvox/hap) under a BSD license. hap-web is an independent implementation and not affiliated with Vidvox. The code was written for MasterSelects and extracted from it.

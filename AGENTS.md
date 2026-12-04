@@ -58,6 +58,7 @@ A check the browser cannot run is reported as `skip` with the reason, never as p
 6. **The container follows FFmpeg's mov muxer.** `test/ffmpeg.test.ts` checks that FFmpeg reads our files without a warning and that we read FFmpeg's.
 7. **`src/index.ts` is the API.** A changed or removed export is a breaking change; the API block in `README.md` lists the main ones and has to follow. Every export needs a doc comment at its declaration (`test/api-docs.test.ts`).
 8. **Frames keep the order of the `addFrame` calls**, awaited or not. `HapEncoder` runs `addFrame` and `finish` one after the other (`inOrder`) and writes finished frames from the front of its queue; workers finish in any order. `test/encoder-workers.test.ts` holds this. A worker that dies mid-movie takes its frames with it, so the encoder fails and closes instead of writing a movie with holes.
+9. **No code from other projects.** Everything here is our own code, which is what lets the repository be MIT. FFmpeg is LGPL: read its sources to learn what a file must look like, and write the code yourself. The same goes for Vidvox's reference code and for other encoders. If foreign code is ever needed, ask the owner first: it brings its own license and notice.
 
 ## Checking a change
 
@@ -72,7 +73,7 @@ CI (`.github/workflows/ci.yml`) runs typecheck, the unit tests with ffmpeg and t
 
 - HAP: https://github.com/Vidvox/hap/blob/master/documentation/HapVideoDRAFT.md
 - QuickTime File Format: https://developer.apple.com/documentation/quicktime-file-format
-- FFmpeg: `libavcodec/hapdec.c`, `libavcodec/hapenc.c`, `libavformat/movenc.c`
+- FFmpeg: `libavcodec/hapdec.c`, `libavcodec/hapenc.c`, `libavformat/movenc.c` (read them for behavior only, see rule 9)
 - Sample files from other encoders: https://fate-suite.ffmpeg.org/hap/
 
 ## Releases

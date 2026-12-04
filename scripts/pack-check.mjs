@@ -12,8 +12,11 @@ import { fileURLToPath } from 'node:url';
 const root = fileURLToPath(new URL('..', import.meta.url));
 const work = mkdtempSync(join(tmpdir(), 'hap-web-pack-'));
 
+// Under `npm publish --dry-run` the npm commands below would inherit the dry run and pack nothing.
+const env = { ...process.env, npm_config_dry_run: 'false' };
+
 function run(command, args, cwd) {
-  const result = spawnSync(command, args, { cwd, encoding: 'utf8' });
+  const result = spawnSync(command, args, { cwd, encoding: 'utf8', env });
   if (result.status !== 0) {
     console.error(`${command} ${args.join(' ')} failed:\n${result.stdout}${result.stderr}`);
     process.exit(1);

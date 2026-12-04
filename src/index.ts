@@ -1,7 +1,8 @@
 export { HapEncoder, type HapEncoderOptions } from './encoder.js';
 export { HapDecoder, type HapDecoderOptions } from './decoder.js';
 export { HapGpuDecoder, type HapGpuDecoderOptions } from './gpu-decoder.js';
-export { HapGpuEncoder, type HapGpuEncoderOptions, type HapImageSource, type RawImage } from './gpu-encoder.js';
+export { HapGpuEncoder, type HapGpuEncoderOptions } from './gpu-encoder.js';
+export { type HapImageSource, type RawImage } from './image-source.js';
 export { HapMovReader, type HapMovInfo, type HapMovAudioInfo, type HapMovSource } from './mov-reader.js';
 export { HapMovWriter, pcm16FromChannels, type HapMovAudio, type HapMovWriterOptions } from './mov-writer.js';
 export { encodeHapFrame, decodeHapFrame, type DecodedHapFrame, type EncodeHapFrameOptions } from './codec.js';

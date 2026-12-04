@@ -1,7 +1,8 @@
 // HapEncoder: frames in, HAP .mov out. BC compression runs on WebGPU when it
-// can, otherwise on the CPU in workers; Snappy packing always runs in workers.
-// Both paths write the same bytes from the same pixels, so a lost GPU device
-// mid-movie is not an error.
+// can, otherwise on the CPU; Snappy packing and CPU compression run in workers,
+// or on the calling thread where there are none. Both paths write the same
+// bytes from the same pixels, so a lost GPU device mid-movie is not an error.
+// A worker that dies mid-movie is one: its frames are gone, so the movie fails.
 
 import { encodeHapFrame, resolveChunks } from './codec.js';
 import { HAP_FORMATS, hapTextures, isHapFormat, textureByteLength, type HapFormat } from './formats.js';
@@ -11,6 +12,7 @@ import { isRawImage, readPixels, sourceSize, type HapImageSource } from './image
 import { HapMovWriter, type HapMovAudio } from './mov-writer.js';
 import { WorkerPool, transferableCopy, type WorkerPoolOptions } from './worker-pool.js';
 
+/** Options of HapEncoder.create(). `width`, `height` and `fps` are required. */
 export interface HapEncoderOptions extends WorkerPoolOptions {
   /** Default 'hap'. */
   format?: HapFormat;
@@ -113,6 +115,7 @@ export class HapEncoder {
     return this.gpu?.copyFallbackReason ?? null;
   }
 
+  /** Frames added so far, written or still in work. */
   get frameCount(): number {
     return this.writer.sampleCount + this.queue.length;
   }

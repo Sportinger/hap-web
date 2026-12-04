@@ -8,7 +8,6 @@ import type { HapFrameTexture } from './frame.js';
 import { ENCODE_WGSL } from './gpu-shaders.js';
 import { isRawImage, readPixels, sourceSize, type HapImageSource } from './image-source.js';
 
-export type { HapImageSource, RawImage } from './image-source.js';
 
 const ENTRY: Record<HapTexture, string> = {
   'bc1': 'encodeBc1',
@@ -26,6 +25,7 @@ interface PlanePass {
   bytes: number;
 }
 
+/** Options of HapGpuEncoder.create(). */
 export interface HapGpuEncoderOptions {
   format: HapFormat;
   width: number;

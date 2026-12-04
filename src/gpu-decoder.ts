@@ -24,6 +24,7 @@ const MODE: Record<HapFormat, { mode: number; hasAlphaPlane: number; forceOpaque
   'hap-alpha-only': { mode: 2, hasAlphaPlane: 0, forceOpaque: 1 },
 };
 
+/** Options of HapGpuDecoder.create(): the movie's size and optionally your own device. */
 export interface HapGpuDecoderOptions {
   width: number;
   height: number;
@@ -31,6 +32,10 @@ export interface HapGpuDecoderOptions {
   device?: GPUDevice;
 }
 
+/**
+ * Decodes HAP samples on the GPU into an rgba8unorm texture: the BC blocks are
+ * uploaded as compressed textures, so only Snappy runs on the CPU.
+ */
 export class HapGpuDecoder {
   readonly width: number;
   readonly height: number;

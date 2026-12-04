@@ -45,6 +45,7 @@ function textureFromNibble(nibble: number): HapTexture | undefined {
   return (Object.keys(FORMAT_NIBBLE) as HapTexture[]).find((name) => FORMAT_NIBBLE[name] === nibble);
 }
 
+/** One texture plane of a HAP frame: which BC format, and its blocks. */
 export interface HapFrameTexture {
   texture: HapTexture;
   /** Raw BC blocks, row-major. From parseHapFrame this is a view into the sample when the frame was stored without Snappy. */
@@ -242,6 +243,7 @@ function buildTextureSection(texture: HapTexture, data: Uint8Array, requestedChu
   return out;
 }
 
+/** Options of buildHapFrame(). */
 export interface BuildHapFrameOptions {
   /**
    * Chunks per texture plane. Above 1, players can decode one frame on several

@@ -7,6 +7,7 @@ export interface RawImage {
   height: number;
 }
 
+/** Everything addFrame() and the GPU encoder accept as a frame. */
 export type HapImageSource =
   | RawImage
   | VideoFrame

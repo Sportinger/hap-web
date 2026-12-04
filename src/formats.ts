@@ -6,6 +6,7 @@ export type HapFormat = 'hap' | 'hap-alpha' | 'hap-q' | 'hap-q-alpha' | 'hap-alp
 /** A BC texture plane inside a HAP frame. */
 export type HapTexture = 'bc1' | 'bc3' | 'ycocg-bc3' | 'bc4-alpha';
 
+/** All supported flavors, in the order of the table in the README. */
 export const HAP_FORMATS: readonly HapFormat[] = [
   'hap',
   'hap-alpha',
@@ -54,6 +55,7 @@ export function hapTextures(format: HapFormat): readonly HapTexture[] {
   return TEXTURES[format];
 }
 
+/** The name people know the flavor by, e.g. 'HAP Q Alpha'. */
 export function hapFormatLabel(format: HapFormat): string {
   return LABEL[format];
 }
@@ -63,6 +65,7 @@ export function hapHasAlpha(format: HapFormat): boolean {
   return format === 'hap-alpha' || format === 'hap-q-alpha';
 }
 
+/** Whether `value` is one of HAP_FORMATS. */
 export function isHapFormat(value: unknown): value is HapFormat {
   return typeof value === 'string' && (HAP_FORMATS as readonly string[]).includes(value);
 }

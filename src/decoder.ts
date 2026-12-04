@@ -5,8 +5,10 @@ import type { DecodedHapFrame } from './codec.js';
 import { assertDimensions } from './formats.js';
 import { WorkerPool, transferableCopy, type WorkerPoolOptions } from './worker-pool.js';
 
+/** Options of HapDecoder: how many workers, and where their script comes from. */
 export type HapDecoderOptions = WorkerPoolOptions;
 
+/** Decodes HAP samples to RGBA8 on the CPU, in workers where the environment has them. */
 export class HapDecoder {
   private readonly pool: WorkerPool;
 

@@ -6,6 +6,7 @@ import { withTimeout } from './timeout.js';
 import { handleRequest, type WorkerRequest, type WorkerResponse } from './worker-core.js';
 import { WORKER_SOURCE } from './worker-source.js';
 
+/** Worker settings shared by HapEncoder and HapDecoder. */
 export interface WorkerPoolOptions {
   /** Worker count; 0 runs everything on the calling thread. Default: cores - 1, at most 8. */
   workers?: number;
@@ -82,7 +83,11 @@ export class WorkerPool {
     );
   }
 
-  /** Number of workers; 0 means the calling thread. Final once `ready` has resolved; close() does not reset it. */
+  /**
+   * Number of workers; 0 means the calling thread. Known once `ready` has resolved.
+   * It drops to 0 if a worker fails later (the requests in flight are rejected,
+   * new ones run on the calling thread); close() does not reset it.
+   */
   get size(): number {
     return this.count;
   }

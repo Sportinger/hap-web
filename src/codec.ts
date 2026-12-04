@@ -13,6 +13,7 @@ import {
 } from './formats.js';
 import { buildHapFrame, parseHapFrame, type HapFrameTexture } from './frame.js';
 
+/** Options of encodeHapFrame(). */
 export interface EncodeHapFrameOptions {
   /** Chunks per texture plane, or 'auto' (about 1 MiB each). Default 'auto'. */
   chunks?: number | 'auto';
@@ -53,6 +54,7 @@ export function formatFromTextures(textures: readonly HapTexture[]): HapFormat {
   }
 }
 
+/** One decoded frame. */
 export interface DecodedHapFrame {
   /** RGBA8, straight alpha, width * height * 4 bytes. */
   rgba: Uint8Array;

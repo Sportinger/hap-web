@@ -15,7 +15,8 @@ async function main(): Promise<void> {
   const adapter = await navigator.gpu?.requestAdapter();
   const info = adapter?.info;
   const software = /swiftshader|llvmpipe|software/i.test(`${info?.vendor} ${info?.architecture} ${info?.device} ${info?.description}`);
-  await check('adapter', async () => `${info?.vendor ?? '?'} ${info?.architecture ?? ''} ${info?.description ?? ''}; bc=${adapter?.features.has('texture-compression-bc')}${software ? '; software' : ''}`);
+  const adapterName = [info?.vendor, info?.architecture, info?.description].filter(Boolean).join(' ') || 'not named by this browser';
+  await check('adapter', async () => `${adapterName}; bc=${adapter?.features.has('texture-compression-bc')}${software ? '; software' : ''}`);
 
   for (const format of HAP_FORMATS) {
     await check(`gpu encode == cpu encode, ${format}`, async () => {
@@ -29,7 +30,7 @@ async function main(): Promise<void> {
           assert(planes.length === textures.length, `${planes.length} planes`);
           for (const [p, plane] of planes.entries()) {
             const same = sameBytes(plane.data, encodeTexture(textures[p], pixels, W, H));
-            assert(same === 'same', `frame ${i} plane ${plane.texture}: ${same}`);
+            assert(same === 'same', `frame ${i} plane ${plane.texture}: ${same} (GPU vs CPU). src/bc-encode.ts and ENCODE_WGSL have to change together, see AGENTS.md rule 1`);
           }
         }
       } finally {

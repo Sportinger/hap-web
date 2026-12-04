@@ -98,7 +98,7 @@ encodeHapFrame(rgba, width, height, format, { chunks }?): Uint8Array
 decodeHapFrame(sample, width, height, target?): { rgba, width, height, format, hasAlpha }
 ```
 
-Also exported: `HapMovWriter`, `HapGpuEncoder`, `buildHapFrame` / `parseHapFrame`, `encodeTexture` / `decodeTexture`, `snappyCompress` / `snappyUncompress`, `pcm16FromChannels`, and the format helpers `HAP_FORMATS`, `hapFourCC`, `hapFormatFromFourCC`, `hapTextures`, `hapHasAlpha`, `hapFormatLabel`, `isHapFormat`. Every export has a doc comment.
+Also exported: `HapMovWriter`, `HapGpuEncoder`, `buildHapFrame` / `parseHapFrame`, `encodeTexture` / `decodeTexture`, `snappyCompress` / `snappyUncompress` / `snappyUncompressedLength`, `pcm16FromChannels`, and the format helpers `HAP_FORMATS`, `hapFourCC`, `hapFormatFromFourCC`, `hapTextures`, `hapHasAlpha`, `hapFormatLabel`, `isHapFormat`. Every export has a doc comment (a test checks that).
 
 ## Good to know
 

@@ -115,6 +115,7 @@ function fullAtomHeader(w: AtomWriter, version: number, atomFlags: number): void
   w.u24(atomFlags);
 }
 
+/** A sound track for the writer. It starts with the first frame and keeps its own length. */
 export interface HapMovAudio {
   /** Interleaved 16-bit PCM. */
   samples: Int16Array;
@@ -122,6 +123,7 @@ export interface HapMovAudio {
   channels: number;
 }
 
+/** Options of HapMovWriter. */
 export interface HapMovWriterOptions {
   format: HapFormat;
   width: number;

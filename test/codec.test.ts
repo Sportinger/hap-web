@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { decodeTexture } from '../src/bc-decode.js';
 import { encodeTexture } from '../src/bc-encode.js';
@@ -59,6 +60,31 @@ describe('encoder quality', () => {
   it.each([['hap', 32], ['hap-q', 36]] as const)('%s keeps photo-like detail at %i dB', (format, minDb) => {
     const photo = detailFrame(256, 144, 1);
     expect(psnr(photo, decodeHapFrame(encodeHapFrame(photo, 256, 144, format), 256, 144).rgba)).toBeGreaterThanOrEqual(minDb);
+  });
+});
+
+describe('encoder output', () => {
+  // Left half smooth ramps, right half noise, one flat band: integer math only, so every engine draws the same pixels.
+  const W = 96;
+  const H = 64;
+  const pixels = randomBytes(W * H * 4, 4242);
+  for (let y = 0; y < H; y++) {
+    for (let x = 0; x < W / 2; x++) {
+      const flat = y >= 48;
+      pixels.set(flat ? [90, 160, 30, 200] : [(x * 5) & 255, 255 - ((y * 4) & 255), ((x + y) * 3) & 255, (x * 6 + y) & 255], (y * W + x) * 4);
+    }
+  }
+  const CHANGED = 'The block encoder writes other bytes than before. If that is intended: make the same change in ENCODE_WGSL '
+    + '(src/gpu-shaders.ts), run npm run test:browser (it compares GPU and CPU) and npm run quality, then update this digest. See AGENTS.md, rule 1.';
+
+  it.each([
+    ['bc1', '66df0fbc39d6d84d'],
+    ['bc3', '74132ed48c84fdb3'],
+    ['ycocg-bc3', '15faa801fae90acf'],
+    ['bc4-alpha', 'e3f8f4efbef98dab'],
+  ] as [HapTexture, string][])('%s blocks are pinned', (texture, digest) => {
+    const actual = createHash('sha256').update(encodeTexture(texture, pixels, W, H)).digest('hex').slice(0, 16);
+    expect(actual, CHANGED).toBe(digest);
   });
 });
 

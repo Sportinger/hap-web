@@ -6,14 +6,17 @@ import { hapFormatFromFourCC, hapHasAlpha, type HapFormat } from './formats.js';
 
 type ReadRange = (start: number, end: number) => Promise<Uint8Array>;
 
+/** What HapMovReader.open() reads from. A Blob or File is read in ranges, not as a whole. */
 export type HapMovSource = Blob | ArrayBuffer | ArrayBufferView;
 
+/** The first sound track of a movie as stored. The reader lists it and does not decode it. */
 export interface HapMovAudioInfo {
   fourCC: string;
   sampleRate: number;
   channels: number;
 }
 
+/** What HapMovReader knows about a movie after open(). */
 export interface HapMovInfo {
   format: HapFormat;
   /** Sample-description FourCC as stored, e.g. 'Hap1'. */

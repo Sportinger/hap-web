@@ -77,4 +77,9 @@ CI (`.github/workflows/ci.yml`) runs typecheck, the unit tests with ffmpeg and t
 
 ## Releases
 
-The version is in `package.json`. Publishing to npm and changing the repository's visibility happen only on the owner's request.
+The package is `hap-web` on npm, the repository is public, and every push to `main` is visible to everyone. Publishing happens only on the owner's request. A release is, in this order:
+
+1. Set the version in `package.json` (and `package-lock.json`: `npm install --package-lock-only`), commit, push, wait for green CI.
+2. `npm publish`. It runs typecheck, the tests and the package check first. npm then asks for the owner's security key in the browser, which needs a terminal: an agent cannot finish this step alone.
+3. Tag the commit `vX.Y.Z`, push the tag, and write a GitHub release with what changed for users.
+4. Install the new version from npm into an empty folder and use it once.

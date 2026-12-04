@@ -1,7 +1,9 @@
 // WebGPU BC compressor. Compressed blocks read back 4-8x smaller than RGBA,
 // so this is also cheaper than a plain pixel readback.
 
+import { BUFFER_COPY_DST, BUFFER_COPY_SRC, BUFFER_MAP_READ, BUFFER_STORAGE, BUFFER_UNIFORM, MAP_MODE_READ, TEXTURE_BINDING, TEXTURE_COPY_DST, TEXTURE_RENDER_ATTACHMENT } from './gpu-constants.js';
 import { assertDimensions, blockCounts, bytesPerBlock, hapTextures, type HapFormat, type HapTexture } from './formats.js';
+import { assertGpuLimits, requestDevice, type GpuNeeds } from './gpu-device.js';
 import type { HapFrameTexture } from './frame.js';
 import { ENCODE_WGSL } from './gpu-shaders.js';
 import { isRawImage, readPixels, sourceSize, type HapImageSource } from './image-source.js';
@@ -14,27 +16,6 @@ const ENTRY: Record<HapTexture, string> = {
   'ycocg-bc3': 'encodeYCoCgBc3',
   'bc4-alpha': 'encodeBc4Alpha',
 };
-
-export function withTimeout<T>(promise: Promise<T>, ms: number, what: string): Promise<T> {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  return Promise.race([
-    promise,
-    new Promise<never>((_, reject) => {
-      timer = setTimeout(() => reject(new Error(`${what} timed out after ${ms} ms`)), ms);
-    }),
-  ]).finally(() => clearTimeout(timer));
-}
-
-/** Own device, with a timeout: some drivers stall requestAdapter forever. */
-export async function requestDevice(features: GPUFeatureName[] = []): Promise<GPUDevice> {
-  if (typeof navigator === 'undefined' || !navigator.gpu) throw new Error('WebGPU is not available');
-  const adapter = await withTimeout(navigator.gpu.requestAdapter(), 4000, 'WebGPU requestAdapter');
-  if (!adapter) throw new Error('WebGPU returned no adapter');
-  for (const feature of features) {
-    if (!adapter.features.has(feature)) throw new Error(`this GPU does not support ${feature}`);
-  }
-  return withTimeout(adapter.requestDevice({ requiredFeatures: features }), 4000, 'WebGPU requestDevice');
-}
 
 interface PlanePass {
   texture: HapTexture;
@@ -52,6 +33,9 @@ export interface HapGpuEncoderOptions {
   /** Device to use; by default the encoder requests its own and destroys it on destroy(). */
   device?: GPUDevice;
 }
+
+/** How long a failed readback waits for the device to report that it was lost. */
+const LOST_GRACE_MS = 200;
 
 /** Compresses frames into the BC planes of a HAP flavor on the GPU. */
 export class HapGpuEncoder {
@@ -86,23 +70,28 @@ export class HapGpuEncoder {
     });
   }
 
-  /** Rejects with the reason when WebGPU is unavailable or cannot build the kernels. */
+  /** Rejects with the reason when WebGPU is unavailable, too small for the frame, or cannot build the kernels. */
   static async create(options: HapGpuEncoderOptions): Promise<HapGpuEncoder> {
     assertDimensions(options.width, options.height);
+    const { blocksX, blocksY } = blockCounts(options.width, options.height);
+    const needs: GpuNeeds = {
+      textureSize: Math.max(options.width, options.height),
+      storageBytes: blocksX * blocksY * Math.max(...hapTextures(options.format).map(bytesPerBlock)),
+    };
+    if (options.device) assertGpuLimits(options.device.limits, needs, 'the given GPUDevice');
     const ownsDevice = !options.device;
-    const device = options.device ?? await requestDevice();
+    const device = options.device ?? await requestDevice(needs);
     try {
-      const { blocksX, blocksY } = blockCounts(options.width, options.height);
       const source = device.createTexture({
         label: 'hap-web source',
         size: { width: options.width, height: options.height },
         format: 'rgba8unorm',
-        usage: GPUTextureUsage.COPY_DST | GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.RENDER_ATTACHMENT,
+        usage: TEXTURE_COPY_DST | TEXTURE_BINDING | TEXTURE_RENDER_ATTACHMENT,
       });
       const params = device.createBuffer({
         label: 'hap-web params',
         size: 16,
-        usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
+        usage: BUFFER_UNIFORM | BUFFER_COPY_DST,
       });
       device.queue.writeBuffer(params, 0, new Uint32Array([blocksX, blocksY, options.width, options.height]));
       const module = device.createShaderModule({ label: 'hap-web encode', code: ENCODE_WGSL });
@@ -115,8 +104,8 @@ export class HapGpuEncoder {
           layout: 'auto',
           compute: { module, entryPoint: ENTRY[texture] },
         });
-        const output = device.createBuffer({ size: bytes, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC });
-        const staging = device.createBuffer({ size: bytes, usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST });
+        const output = device.createBuffer({ size: bytes, usage: BUFFER_STORAGE | BUFFER_COPY_SRC });
+        const staging = device.createBuffer({ size: bytes, usage: BUFFER_MAP_READ | BUFFER_COPY_DST });
         const bindGroup = device.createBindGroup({
           layout: pipeline.getBindGroupLayout(0),
           entries: [
@@ -144,6 +133,11 @@ export class HapGpuEncoder {
     return run;
   }
 
+  /** Why the device was lost, or null while it is alive. Encoding then fails; HapEncoder continues on the CPU. */
+  get lost(): string | null {
+    return this.lostReason;
+  }
+
   private async encodeNow(source: HapImageSource): Promise<HapFrameTexture[]> {
     if (this.destroyed) throw new Error('HapGpuEncoder is destroyed');
     if (this.lostReason) throw new Error(`WebGPU device lost: ${this.lostReason}`);
@@ -151,7 +145,17 @@ export class HapGpuEncoder {
     if (width !== this.width || height !== this.height) {
       throw new Error(`frame is ${width}x${height}, the encoder was created for ${this.width}x${this.height}`);
     }
+    try {
+      return await this.compress(source, width, height);
+    } catch (error) {
+      // A lost device fails the readback a moment before or after it reports the loss.
+      await Promise.race([this.device.lost, new Promise((resolve) => setTimeout(resolve, LOST_GRACE_MS))]);
+      if (this.lostReason) throw new Error(`WebGPU device lost: ${this.lostReason}`);
+      throw error;
+    }
+  }
 
+  private async compress(source: HapImageSource, width: number, height: number): Promise<HapFrameTexture[]> {
     if (isRawImage(source)) {
       this.upload(source.data);
     } else if (this.copyFallbackReason) {
@@ -182,7 +186,7 @@ export class HapGpuEncoder {
     for (const plane of this.passes) commands.copyBufferToBuffer(plane.output, 0, plane.staging, 0, plane.bytes);
     this.device.queue.submit([commands.finish()]);
 
-    await Promise.all(this.passes.map((plane) => plane.staging.mapAsync(GPUMapMode.READ)));
+    await Promise.all(this.passes.map((plane) => plane.staging.mapAsync(MAP_MODE_READ)));
     return this.passes.map((plane) => {
       const data = new Uint8Array(plane.staging.getMappedRange()).slice();
       plane.staging.unmap();

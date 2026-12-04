@@ -4,7 +4,7 @@ import { encodeTexture } from '../src/bc-encode.js';
 import { decodeHapFrame, encodeHapFrame } from '../src/codec.js';
 import { HAP_FORMATS, hapTextures, textureByteLength, type HapTexture } from '../src/formats.js';
 import { buildHapFrame, parseHapFrame } from '../src/frame.js';
-import { psnr, randomBytes, sameBytes, synthFrame } from './helpers.js';
+import { detailFrame, psnr, randomBytes, sameBytes, synthFrame } from './helpers.js';
 
 const W = 192;
 const H = 108;
@@ -39,6 +39,26 @@ describe('BC textures', () => {
     const flat = new Uint8Array(8 * 8 * 4);
     for (let i = 0; i < flat.length; i += 4) flat.set([255, 0, 255, 128], i);
     expect(decodeTexture('bc3', encodeTexture('bc3', flat, 8, 8), 8, 8)).toEqual(flat);
+  });
+});
+
+describe('encoder quality', () => {
+  it('follows colors that run against each other inside a block', () => {
+    // Red rises while green and blue fall: the wrong box diagonal would lose all of it.
+    const w = 64;
+    const h = 16;
+    const ramp = new Uint8Array(w * h * 4);
+    for (let i = 0; i < w * h; i++) {
+      const t = ((i % w) % 4) / 3;
+      ramp.set([Math.round(40 + 200 * t), Math.round(240 - 200 * t), Math.round(240 - 180 * t), 255], i * 4);
+    }
+    expect(psnr(ramp, decodeTexture('bc1', encodeTexture('bc1', ramp, w, h), w, h))).toBeGreaterThanOrEqual(40);
+  });
+
+  // Floors a little under what the encoder reaches today (32.6 and 37.0 dB).
+  it.each([['hap', 32], ['hap-q', 36]] as const)('%s keeps photo-like detail at %i dB', (format, minDb) => {
+    const photo = detailFrame(256, 144, 1);
+    expect(psnr(photo, decodeHapFrame(encodeHapFrame(photo, 256, 144, format), 256, 144).rgba)).toBeGreaterThanOrEqual(minDb);
   });
 });
 
@@ -85,6 +105,20 @@ describe('HAP frames', () => {
     expect(psnr(source, decoded.rgba)).toBeGreaterThanOrEqual(28);
     if (decoded.hasAlpha) expect(psnr(source, decoded.rgba, [3])).toBeGreaterThanOrEqual(40);
     else expect(decoded.rgba.every((v, i) => i % 4 !== 3 || v === 255)).toBe(true);
+  });
+
+  it.each(HAP_FORMATS)('%s: decoding at another size than the frame has is an error', (format) => {
+    const sample = encodeHapFrame(synthFrame(64, 36, 0, 1), 64, 36, format);
+    expect(() => decodeHapFrame(sample, 32, 20)).toThrow(/wrong width or height/);
+    expect(() => decodeHapFrame(sample, 128, 72)).toThrow(/wrong width or height/);
+    // Sizes that round up to the same blocks are the same frame for a decoder.
+    expect(decodeHapFrame(sample, 62, 33).rgba.length).toBe(62 * 33 * 4);
+  });
+
+  it('refuses a frame that announces an absurd size before allocating it', () => {
+    // A Snappy BC1 section whose length varint says 3 GiB.
+    const frame = new Uint8Array([5, 0, 0, 0xbb, 0x80, 0x80, 0x80, 0x80, 0x0c]);
+    expect(() => parseHapFrame(frame)).toThrow(/larger than HAP allows/);
   });
 
   it('names the problem in truncated frames', () => {

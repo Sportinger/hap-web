@@ -92,8 +92,8 @@ export function decodeTexture(
   const { blocksX, blocksY } = blockCounts(width, height);
   const size = bytesPerBlock(texture === 'bc4-luma' ? 'bc4-alpha' : texture);
   const expected = blocksX * blocksY * size;
-  if (blocks.length < expected) {
-    throw new Error(`HAP ${texture} plane has ${blocks.length} bytes, ${width}x${height} needs ${expected}`);
+  if (blocks.length !== expected) {
+    throw new Error(`HAP ${texture} plane has ${blocks.length} bytes, a ${width}x${height} frame has ${expected}: wrong width or height?`);
   }
   const out = target ?? new Uint8Array(width * height * 4);
   if (out.length !== width * height * 4) throw new Error('HAP decode target has the wrong size');

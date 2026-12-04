@@ -2,10 +2,11 @@
 // and converts them to RGBA8 on the GPU. Only Snappy runs on the CPU, which is
 // what makes HAP fast. Needs the 'texture-compression-bc' feature (desktop GPUs).
 
+import { BUFFER_COPY_DST, BUFFER_MAP_READ, BUFFER_UNIFORM, MAP_MODE_READ, TEXTURE_BINDING, TEXTURE_COPY_DST, TEXTURE_COPY_SRC, TEXTURE_RENDER_ATTACHMENT } from './gpu-constants.js';
 import { formatFromTextures } from './codec.js';
 import { assertDimensions, blockCounts, bytesPerBlock, type HapFormat, type HapTexture } from './formats.js';
 import { parseHapFrame } from './frame.js';
-import { requestDevice } from './gpu-encoder.js';
+import { assertGpuLimits, requestDevice, type GpuNeeds } from './gpu-device.js';
 import { BLIT_WGSL, DECODE_WGSL } from './gpu-shaders.js';
 
 const GPU_FORMAT: Record<HapTexture, GPUTextureFormat> = {
@@ -43,7 +44,9 @@ export class HapGpuDecoder {
   private readonly decodePipeline: GPURenderPipeline;
   private readonly planes = new Map<string, GPUTexture>();
   private readonly blitPipelines = new Map<GPUTextureFormat, GPURenderPipeline>();
+  private readonly contexts = new WeakMap<HTMLCanvasElement | OffscreenCanvas, GPUCanvasContext>();
   private readonly sampler: GPUSampler;
+  private lostReason: string | null = null;
   private destroyed = false;
 
   private constructor(options: HapGpuDecoderOptions, device: GPUDevice, ownsDevice: boolean, decodePipeline: GPURenderPipeline) {
@@ -56,20 +59,39 @@ export class HapGpuDecoder {
       label: 'hap-web frame',
       size: { width: options.width, height: options.height },
       format: 'rgba8unorm',
-      usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_SRC,
+      usage: TEXTURE_RENDER_ATTACHMENT | TEXTURE_BINDING | TEXTURE_COPY_SRC,
     });
-    this.params = device.createBuffer({ size: 16, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
+    this.params = device.createBuffer({ size: 16, usage: BUFFER_UNIFORM | BUFFER_COPY_DST });
     this.sampler = device.createSampler({ magFilter: 'linear', minFilter: 'linear' });
+    void device.lost.then((info) => {
+      this.lostReason = info.message || info.reason || 'unknown';
+    });
+  }
+
+  /** Why the device was lost, or null while it is alive. A lost decoder throws on every call: create a new one. */
+  get lost(): string | null {
+    return this.lostReason;
+  }
+
+  private checkUsable(): void {
+    if (this.destroyed) throw new Error('HapGpuDecoder is destroyed');
+    // A lost device accepts every call and does nothing, which would show as a frozen or black picture.
+    if (this.lostReason) throw new Error(`WebGPU device lost: ${this.lostReason}`);
   }
 
   /** Rejects with the reason when WebGPU or BC textures are unavailable. */
   static async create(options: HapGpuDecoderOptions): Promise<HapGpuDecoder> {
     assertDimensions(options.width, options.height);
-    if (options.device && !options.device.features.has('texture-compression-bc')) {
-      throw new Error("the given GPUDevice was created without 'texture-compression-bc'");
+    const { blocksX, blocksY } = blockCounts(options.width, options.height);
+    const needs: GpuNeeds = { textureSize: Math.max(blocksX, blocksY) * 4, storageBytes: 0, features: ['texture-compression-bc'] };
+    if (options.device) {
+      if (!options.device.features.has('texture-compression-bc')) {
+        throw new Error("the given GPUDevice was created without 'texture-compression-bc'");
+      }
+      assertGpuLimits(options.device.limits, needs, 'the given GPUDevice');
     }
     const ownsDevice = !options.device;
-    const device = options.device ?? await requestDevice(['texture-compression-bc']);
+    const device = options.device ?? await requestDevice(needs);
     try {
       const module = device.createShaderModule({ label: 'hap-web decode', code: DECODE_WGSL });
       const pipeline = await device.createRenderPipelineAsync({
@@ -94,7 +116,7 @@ export class HapGpuDecoder {
         label: `hap-web plane ${key}`,
         size: { width: blocksX * 4, height: blocksY * 4 },
         format: GPU_FORMAT[texture],
-        usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST,
+        usage: TEXTURE_BINDING | TEXTURE_COPY_DST,
       });
       this.planes.set(key, plane);
     }
@@ -103,15 +125,15 @@ export class HapGpuDecoder {
 
   /** Decode one sample into `texture`. */
   decode(sample: Uint8Array): void {
-    if (this.destroyed) throw new Error('HapGpuDecoder is destroyed');
+    this.checkUsable();
     const parsed = parseHapFrame(sample);
     const format = formatFromTextures(parsed.map((plane) => plane.texture));
     const { blocksX, blocksY } = blockCounts(this.width, this.height);
 
     const views = parsed.map((plane, index) => {
       const expected = blocksX * blocksY * bytesPerBlock(plane.texture);
-      if (plane.data.length < expected) {
-        throw new Error(`HAP ${plane.texture} plane has ${plane.data.length} bytes, ${this.width}x${this.height} needs ${expected}`);
+      if (plane.data.length !== expected) {
+        throw new Error(`HAP ${plane.texture} plane has ${plane.data.length} bytes, a ${this.width}x${this.height} frame has ${expected}: wrong width or height?`);
       }
       const texture = this.planeTexture(index, plane.texture);
       this.device.queue.writeTexture(
@@ -145,10 +167,15 @@ export class HapGpuDecoder {
     this.format = format;
   }
 
-  /** Draw the last decoded frame scaled to fill a canvas configured on this decoder's device. */
-  drawTo(context: GPUCanvasContext): void {
-    if (this.destroyed) throw new Error('HapGpuDecoder is destroyed');
-    const target = context.getCurrentTexture();
+  /**
+   * Draw the last decoded frame scaled to fill a canvas. Pass the canvas (it
+   * must not have a 2D or WebGL context; it is configured for this decoder's
+   * device on first use, with premultiplied alpha) or a GPUCanvasContext you
+   * configured on `device` yourself.
+   */
+  drawTo(canvas: HTMLCanvasElement | OffscreenCanvas | GPUCanvasContext): void {
+    this.checkUsable();
+    const target = this.contextOf(canvas).getCurrentTexture();
     let pipeline = this.blitPipelines.get(target.format);
     if (!pipeline) {
       const module = this.device.createShaderModule({ label: 'hap-web blit', code: BLIT_WGSL });
@@ -178,14 +205,31 @@ export class HapGpuDecoder {
     this.device.queue.submit([commands.finish()]);
   }
 
+  private contextOf(canvas: HTMLCanvasElement | OffscreenCanvas | GPUCanvasContext): GPUCanvasContext {
+    if ('getCurrentTexture' in canvas) return canvas;
+    let context = this.contexts.get(canvas);
+    if (!context) {
+      const created = canvas.getContext('webgpu') as GPUCanvasContext | null;
+      if (!created) throw new Error('drawTo needs a canvas without a 2D or WebGL context');
+      created.configure({ device: this.device, format: navigator.gpu.getPreferredCanvasFormat(), alphaMode: 'premultiplied' });
+      this.contexts.set(canvas, created);
+      context = created;
+    }
+    return context;
+  }
+
   /** Read the last decoded frame back as RGBA8 (for tests and stills; slow for playback). */
   async readPixels(): Promise<Uint8Array> {
+    this.checkUsable();
     const bytesPerRow = Math.ceil((this.width * 4) / 256) * 256;
-    const buffer = this.device.createBuffer({ size: bytesPerRow * this.height, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ });
+    if (bytesPerRow * this.height > this.device.limits.maxBufferSize) {
+      throw new Error(`readPixels needs ${bytesPerRow * this.height} bytes, this GPUDevice allows buffers up to ${this.device.limits.maxBufferSize}`);
+    }
+    const buffer = this.device.createBuffer({ size: bytesPerRow * this.height, usage: BUFFER_COPY_DST | BUFFER_MAP_READ });
     const commands = this.device.createCommandEncoder();
     commands.copyTextureToBuffer({ texture: this.texture }, { buffer, bytesPerRow }, { width: this.width, height: this.height });
     this.device.queue.submit([commands.finish()]);
-    await buffer.mapAsync(GPUMapMode.READ);
+    await buffer.mapAsync(MAP_MODE_READ);
     const padded = new Uint8Array(buffer.getMappedRange());
     const out = new Uint8Array(this.width * this.height * 4);
     for (let y = 0; y < this.height; y++) {

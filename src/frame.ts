@@ -32,6 +32,14 @@ const CHUNK_SNAPPY = 0x0b;
 
 const MAX_CHUNKS = 64;
 const MIN_CHUNK_BYTES = 65536;
+// A 16384 x 16384 BC3 plane. Larger announced sizes come from corrupt data and
+// must fail before anything that big is allocated.
+const MAX_TEXTURE_BYTES = 4096 * 4096 * 16;
+
+function checkTextureBytes(bytes: number): number {
+  if (bytes > MAX_TEXTURE_BYTES) throw new Error(`HAP frame: a texture of ${bytes} bytes is larger than HAP allows (corrupt frame?)`);
+  return bytes;
+}
 
 function textureFromNibble(nibble: number): HapTexture | undefined {
   return (Object.keys(FORMAT_NIBBLE) as HapTexture[]).find((name) => FORMAT_NIBBLE[name] === nibble);
@@ -39,7 +47,7 @@ function textureFromNibble(nibble: number): HapTexture | undefined {
 
 export interface HapFrameTexture {
   texture: HapTexture;
-  /** Raw BC blocks after Snappy decompression. */
+  /** Raw BC blocks, row-major. From parseHapFrame this is a view into the sample when the frame was stored without Snappy. */
   data: Uint8Array;
 }
 
@@ -115,6 +123,7 @@ function decodeChunked(frame: Uint8Array, section: Section): Uint8Array {
     else throw new Error(`HAP frame: unknown chunk compressor 0x${compressors[i].toString(16)}`);
     stored.push(bytes);
     running += size;
+    checkTextureBytes(total);
   }
   const out = new Uint8Array(total);
   let write = 0;
@@ -139,7 +148,11 @@ function decodeTextureSection(frame: Uint8Array, section: Section): HapFrameText
   }
   let data: Uint8Array;
   if (compressor === COMPRESSOR_NONE) data = frame.subarray(section.start, section.end);
-  else if (compressor === COMPRESSOR_SNAPPY) data = snappyUncompress(frame.subarray(section.start, section.end));
+  else if (compressor === COMPRESSOR_SNAPPY) {
+    const stored = frame.subarray(section.start, section.end);
+    checkTextureBytes(snappyUncompressedLength(stored));
+    data = snappyUncompress(stored);
+  }
   else if (compressor === COMPRESSOR_CHUNKED) data = decodeChunked(frame, section);
   else throw new Error(`HAP frame: unknown compressor 0x${compressor.toString(16)}`);
   return { texture, data };

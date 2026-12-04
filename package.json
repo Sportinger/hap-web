@@ -32,8 +32,10 @@
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",
-      "import": "./dist/index.js"
-    }
+      "default": "./dist/index.js"
+    },
+    "./worker": "./dist/worker.js",
+    "./package.json": "./package.json"
   },
   "files": [
     "dist",
@@ -41,30 +43,25 @@
     "LICENSE"
   ],
   "scripts": {
-    "build": "node scripts/build-worker.mjs && rm -rf dist && tsc -p tsconfig.build.json",
+    "build": "node scripts/build-worker.mjs && rm -rf dist && tsc -p tsconfig.build.json && node scripts/build-worker.mjs --dist",
     "typecheck": "node scripts/build-worker.mjs --check && tsc -p tsconfig.json --noEmit",
     "test": "vitest run",
-    "test:browser": "node scripts/browser-test.mjs"
+    "test:browser": "node scripts/browser-test.mjs",
+    "test:package": "npm run build && node scripts/pack-check.mjs",
+    "bench": "node scripts/browser-test.mjs --bench",
+    "quality": "npm run build && node scripts/quality.mjs",
+    "example": "vite --port 5204 --strictPort --open /examples/",
+    "prepublishOnly": "npm run typecheck && npm test && npm run test:package"
   },
   "devDependencies": {
     "@types/node": "^26.6.11",
-    "@webgpu/types": "^0.1.74",
     "esbuild": "^0.28.2",
-    "playwright-core": "^1.65.2",
-    "typescript": "^5.9.3",
+    "typescript": "^7.0.2",
     "vite": "^7.3.8",
     "vitest": "^3.2.7"
   },
   "homepage": "https://github.com/Sportinger/hap-web#readme",
-  "peerDependencies": {
-    "@webgpu/types": "*"
-  },
-  "peerDependenciesMeta": {
-    "@webgpu/types": {
-      "optional": true
-    }
-  },
   "engines": {
-    "node": ">=18"
+    "node": ">=20"
   }
 }

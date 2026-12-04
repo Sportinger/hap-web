@@ -30,8 +30,11 @@ export function sourceSize(source: HapImageSource): { width: number; height: num
 }
 
 /**
- * RGBA8 pixels of a source. Non-raw sources go through a 2D canvas, which
- * stores premultiplied alpha: pass raw pixels when exact alpha matters.
+ * RGBA8 pixels of a source, straight alpha. Raw pixels come back as they are.
+ * Everything else goes through a 2D canvas, which stores premultiplied pixels:
+ * colors under low alpha lose precision, so pass raw pixels when that matters.
+ * VideoFrame.copyTo({ format: 'RGBA' }) is no way around the canvas yet:
+ * Firefox 159 returns wrong colors for BGRA, RGBX and I420A frames with alpha.
  */
 export function readPixels(source: HapImageSource): Uint8Array | Uint8ClampedArray {
   if (isRawImage(source)) return source.data;

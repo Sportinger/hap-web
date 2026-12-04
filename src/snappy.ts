@@ -7,6 +7,8 @@ const HASH_MULTIPLIER = 0x1e35a7bd;
 // block, so compression works on 64 KiB windows with this input margin.
 const INPUT_MARGIN = 15;
 const BLOCK_SIZE = 65536;
+// Below this many bytes a plain loop beats set() / copyWithin() when decompressing.
+const SHORT_RUN = 16;
 
 /** Worst-case compressed size for `sourceLength` input bytes. */
 export function snappyMaxCompressedLength(sourceLength: number): number {
@@ -208,7 +210,11 @@ export function snappyUncompress(compressed: Uint8Array, target?: Uint8Array): U
       }
       if (ip + length > ipEnd) throw new Error('Snappy: literal overruns input');
       if (op + length > out.length) throw new Error('Snappy: literal overruns output');
-      out.set(compressed.subarray(ip, ip + length), op);
+      if (length < SHORT_RUN) {
+        for (let i = 0; i < length; i++) out[op + i] = compressed[ip + i];
+      } else {
+        out.set(compressed.subarray(ip, ip + length), op);
+      }
       ip += length;
       op += length;
       continue;
@@ -240,10 +246,11 @@ export function snappyUncompress(compressed: Uint8Array, target?: Uint8Array): U
     if (offset === 0 || offset > op) throw new Error('Snappy: copy offset out of range');
     if (op + length > out.length) throw new Error('Snappy: copy overruns output');
     const from = op - offset;
-    if (offset >= length) {
+    if (offset >= length && length >= SHORT_RUN) {
       out.copyWithin(op, from, from + length);
     } else {
-      // An overlapping copy repeats its own output, so it must go byte by byte.
+      // Short runs are faster in a loop; an overlapping copy repeats its own
+      // output, so it must go byte by byte anyway.
       for (let i = 0; i < length; i++) {
         out[op + i] = out[from + i];
       }

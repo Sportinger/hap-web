@@ -9,7 +9,9 @@ import { buildHapFrame } from './frame.js';
 export type WorkerRequest =
   | { id: number; kind: 'pack'; planes: { texture: HapTexture; data: ArrayBuffer }[]; chunks: number }
   | { id: number; kind: 'encode'; pixels: ArrayBuffer; width: number; height: number; format: HapFormat; chunks: number }
-  | { id: number; kind: 'decode'; sample: ArrayBuffer; width: number; height: number };
+  | { id: number; kind: 'decode'; sample: ArrayBuffer; width: number; height: number }
+  /** Answered with an empty result; WorkerPool uses it to see that a worker really started. */
+  | { id: number; kind: 'ping' };
 
 export type WorkerResponse =
   | { id: number; ok: true; bytes: ArrayBuffer; format?: HapFormat; hasAlpha?: boolean }
@@ -19,7 +21,9 @@ export function handleRequest(request: WorkerRequest): { response: WorkerRespons
   try {
     let bytes: Uint8Array;
     let extra: { format?: HapFormat; hasAlpha?: boolean } = {};
-    if (request.kind === 'pack') {
+    if (request.kind === 'ping') {
+      bytes = new Uint8Array(0);
+    } else if (request.kind === 'pack') {
       bytes = buildHapFrame(
         request.planes.map((plane) => ({ texture: plane.texture, data: new Uint8Array(plane.data) })),
         { chunks: request.chunks },

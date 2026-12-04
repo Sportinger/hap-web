@@ -1,6 +1,7 @@
 // Minimal QuickTime (.mov) writer for HAP video plus optional PCM audio:
 // one video track of sync samples at a constant frame duration and an
-// optional 'sowt' 16-bit PCM track. Samples are kept as Blobs so browsers can
+// optional 16-bit little-endian PCM track ('sowt', or 'lpcm' above 65535 Hz
+// or two channels). The atom layout follows what FFmpeg's mov muxer writes. Samples are kept as Blobs so browsers can
 // move large exports out of the JS heap; finish() assembles ftyp + mdat + moov
 // without copying sample data again.
 
@@ -39,6 +40,7 @@ class AtomWriter {
     this.u32(Math.floor(value / 0x100000000));
     this.u32(value >>> 0);
   }
+  f64(value: number): void { this.ensure(8); this.view.setFloat64(this.length, value); this.length += 8; }
 
   fourCC(code: string): void {
     this.ensure(4);
@@ -58,6 +60,13 @@ class AtomWriter {
     this.ensure(count);
     this.buffer.fill(0, this.length, this.length + count);
     this.length += count;
+  }
+
+  /** Counted string: a length byte, then the text. */
+  pascalString(text: string): void {
+    const truncated = text.slice(0, 255);
+    this.u8(truncated.length);
+    for (let i = 0; i < truncated.length; i++) this.u8(truncated.charCodeAt(i) & 0xff);
   }
 
   /** 32-byte Pascal string used by video sample descriptions. */
@@ -288,14 +297,14 @@ export class HapMovWriter {
       timescale: videoTimescale,
       sampleDelta: videoSampleDelta,
       duration: videoDuration,
-      movieDuration,
+      trackDuration: Math.round(videoDurationSeconds * MVHD_TIMESCALE),
       offsets: layout.videoOffsets,
     });
 
     if (audio) {
       this.writeAudioTrak(w, {
         trackId: 2,
-        movieDuration,
+        trackDuration: Math.round(audioDurationSeconds * MVHD_TIMESCALE),
         chunkOffsets: layout.audioChunkOffsets,
         framesPerChunk: layout.audioFramesPerChunk,
         frameCount: layout.audioFrameCount,
@@ -311,7 +320,8 @@ export class HapMovWriter {
     timescale: number;
     sampleDelta: number;
     duration: number;
-    movieDuration: number;
+    /** Duration in movie timescale units. */
+    trackDuration: number;
     offsets: number[];
   }): void {
     const { width, height, format } = this.options;
@@ -322,7 +332,7 @@ export class HapMovWriter {
     w.u32(0); w.u32(0);
     w.u32(params.trackId);
     w.u32(0);
-    w.u32(params.movieDuration);
+    w.u32(params.trackDuration);
     w.u32(0); w.u32(0);
     w.u16(0); w.u16(0); w.u16(0); w.u16(0);
     identityMatrix(w);
@@ -345,7 +355,7 @@ export class HapMovWriter {
     w.fourCC('mhlr');
     w.fourCC('vide');
     w.u32(0); w.u32(0); w.u32(0);
-    w.pascalString32('VideoHandler');
+    w.pascalString('VideoHandler');
     w.endAtom();
 
     w.beginAtom('minf');
@@ -404,7 +414,8 @@ export class HapMovWriter {
 
   private writeAudioTrak(w: AtomWriter, params: {
     trackId: number;
-    movieDuration: number;
+    /** Duration in movie timescale units. */
+    trackDuration: number;
     chunkOffsets: number[];
     framesPerChunk: number;
     frameCount: number;
@@ -418,7 +429,7 @@ export class HapMovWriter {
     w.u32(0); w.u32(0);
     w.u32(params.trackId);
     w.u32(0);
-    w.u32(params.movieDuration);
+    w.u32(params.trackDuration);
     w.u32(0); w.u32(0);
     w.u16(0); w.u16(1);
     w.u16(0x0100); w.u16(0);
@@ -441,7 +452,7 @@ export class HapMovWriter {
     w.fourCC('mhlr');
     w.fourCC('soun');
     w.u32(0); w.u32(0); w.u32(0);
-    w.pascalString32('SoundHandler');
+    w.pascalString('SoundHandler');
     w.endAtom();
 
     w.beginAtom('minf');
@@ -455,16 +466,45 @@ export class HapMovWriter {
     w.beginAtom('stsd');
     fullAtomHeader(w, 0, 0);
     w.u32(1);
-    w.beginAtom('sowt');
+    // The version 0 description holds the rate as 16.16 fixed point and means mono
+    // or stereo; anything else needs the version 2 layout ('lpcm').
+    const extended = audio.sampleRate > 0xffff || audio.channels > 2;
+    w.beginAtom(extended ? 'lpcm' : 'sowt');
     w.zeros(6);
     w.u16(1);
-    w.u16(0); w.u16(0);
-    w.u32(0);
-    w.u16(audio.channels);
-    w.u16(16);
-    w.u16(0);
-    w.u16(0);
-    w.u32(audio.sampleRate << 16);
+    if (extended) {
+      w.u16(2); w.u16(0);
+      w.u32(0);
+      w.u16(3); w.u16(16); w.i16(-2); w.u16(0);
+      w.u32(0x00010000);
+      w.u32(72);
+      w.f64(audio.sampleRate);
+      w.u32(audio.channels);
+      w.u32(0x7f000000);
+      w.u32(16);
+      w.u32(0x0c); // signed integer, packed, little-endian
+      w.u32(audio.channels * 2);
+      w.u32(1);
+    } else {
+      w.u16(0); w.u16(0);
+      w.u32(0);
+      w.u16(audio.channels);
+      w.u16(16);
+      w.u16(0);
+      w.u16(0);
+      w.u32(audio.sampleRate << 16);
+    }
+    // Name the layout of mono and stereo so players need not guess. More
+    // channels are stored in order without a layout.
+    const layoutTag = audio.channels === 1 ? 0x00640001 : audio.channels === 2 ? 0x00650002 : 0;
+    if (layoutTag) {
+      w.beginAtom('chan');
+      fullAtomHeader(w, 0, 0);
+      w.u32(layoutTag);
+      w.u32(0);
+      w.u32(0);
+      w.endAtom();
+    }
     w.endAtom();
     w.endAtom();
 
@@ -504,7 +544,16 @@ export class HapMovWriter {
     w.endAtom(); // trak
   }
 
+  /** Data handler and data reference of a media: the samples are in this file. */
   private writeDinf(w: AtomWriter): void {
+    w.beginAtom('hdlr');
+    fullAtomHeader(w, 0, 0);
+    w.fourCC('dhlr');
+    w.fourCC('url ');
+    w.u32(0); w.u32(0); w.u32(0);
+    w.pascalString('DataHandler');
+    w.endAtom();
+
     w.beginAtom('dinf');
     w.beginAtom('dref');
     fullAtomHeader(w, 0, 0);

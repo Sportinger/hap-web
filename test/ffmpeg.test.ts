@@ -1,4 +1,5 @@
 // Cross-check against FFmpeg's independent HAP implementation (skipped without ffmpeg).
+import { spawnSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -66,7 +67,51 @@ describe.skipIf(!haveFfmpeg)('FFmpeg reads our movies', () => {
   });
 });
 
+describe.skipIf(!haveFfmpeg)('FFmpeg reads our container', () => {
+  it('finds nothing to warn about, with and without sound', async () => {
+    for (const audio of [false, true]) {
+      const path = await encodeMovie('hap-q', 192, 108, 5, 1, audio);
+      const result = spawnSync('ffmpeg', ['-v', 'warning', '-i', path, '-f', 'null', '-'], { encoding: 'utf8' });
+      expect(result.status).toBe(0);
+      expect(result.stderr.trim()).toBe('');
+      const probe = JSON.parse(run('ffprobe', ['-v', 'error', '-show_format', '-show_streams', '-of', 'json', path]));
+      expect(Number(probe.format.duration)).toBeCloseTo(0.2, 3);
+      expect(probe.streams[0]).toMatchObject({ avg_frame_rate: '25/1', nb_frames: '5' });
+      expect(Number(probe.streams[0].duration)).toBeCloseTo(0.2, 3);
+    }
+  });
+
+  it('keeps 96 kHz six-channel PCM intact', async () => {
+    const encoder = await HapEncoder.create({ width: 64, height: 36, fps: 25 });
+    await encoder.addFrame({ data: synthFrame(64, 36), width: 64, height: 36 });
+    const samples = new Int16Array(96000 * 6 / 25);
+    for (let i = 0; i < samples.length; i++) samples[i] = ((i * 7919) % 65536) - 32768;
+    encoder.setAudio({ samples, sampleRate: 96000, channels: 6 });
+    const path = join(dir, 'surround.mov');
+    writeFileSync(path, new Uint8Array(await (await encoder.finish()).arrayBuffer()));
+
+    const stream = JSON.parse(run('ffprobe', ['-v', 'error', '-select_streams', 'a', '-show_streams', '-of', 'json', path])).streams[0];
+    expect(stream).toMatchObject({ codec_name: 'pcm_s16le', sample_rate: '96000', channels: 6 });
+    const pcm = join(dir, 'surround.raw');
+    run('ffmpeg', ['-v', 'error', '-y', '-i', path, '-map', '0:a', '-f', 's16le', pcm]);
+    const decoded = new Int16Array(new Uint8Array(readFileSync(pcm)).buffer);
+    expect(decoded.length).toBe(samples.length);
+    for (let i = 0; i < decoded.length; i++) {
+      if (decoded[i] !== samples[i]) throw new Error(`audio differs at sample ${i}`);
+    }
+  });
+});
+
 describe.skipIf(!haveFfmpeg)('we read FFmpeg movies', () => {
+  it('picks the HAP track of a movie that also holds another video track', async () => {
+    const movie = join(dir, 'two-tracks.mov');
+    run('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc=size=64x36:rate=25:duration=0.2',
+      '-map', '0:v', '-map', '0:v', '-c:v:0', 'mjpeg', '-c:v:1', 'hap', movie]);
+    const reader = await HapMovReader.open(new Uint8Array(readFileSync(movie)));
+    expect(reader.info).toMatchObject({ format: 'hap', width: 64, height: 36, frameCount: 5 });
+    expect(decodeHapFrame(await reader.readFrame(0), 64, 36).format).toBe('hap');
+  });
+
   const W = 640;
   const H = 360;
   const FRAMES = 4;

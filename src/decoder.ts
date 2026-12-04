@@ -10,15 +10,20 @@ export type HapDecoderOptions = WorkerPoolOptions;
 export class HapDecoder {
   private readonly pool: WorkerPool;
 
+  /** Resolves once the workers run (or the decoder has fallen back to the calling thread). decode() waits for it itself. */
+  readonly ready: Promise<void>;
+
   constructor(options: HapDecoderOptions = {}) {
     this.pool = new WorkerPool(options);
+    this.ready = this.pool.ready;
   }
 
-  /** Worker threads in use; 0 means the calling thread. */
+  /** Worker threads in use; 0 means the calling thread. Final once `ready` has resolved. */
   get threads(): number {
     return this.pool.size;
   }
 
+  /** Why decoding runs on the calling thread although workers were requested, or null. */
   get workerFallbackReason(): string | null {
     return this.pool.inlineReason;
   }

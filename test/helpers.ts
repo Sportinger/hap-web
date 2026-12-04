@@ -1,6 +1,6 @@
 import { spawnSync } from 'node:child_process';
 
-export { psnr, randomBytes, sameBytes, synthFrame } from './pure-helpers.js';
+export { detailFrame, psnr, randomBytes, sameBytes, synthFrame } from './pure-helpers.js';
 
 export function hasTool(name: string): boolean {
   return spawnSync(name, ['-version'], { encoding: 'utf8' }).status === 0;

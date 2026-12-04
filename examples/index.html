@@ -1,0 +1,25 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>hap-web example</title>
+<link rel="icon" href="data:,">
+<style>
+  body { font: 14px/1.4 system-ui, sans-serif; margin: 24px; background: #16181c; color: #e6e6e6; }
+  canvas { display: block; max-width: 100%; background: #000 conic-gradient(#333 25%, #222 0 50%, #333 0 75%, #222 0) 0 0 / 24px 24px; }
+  select, button, input { font: inherit; margin-right: 8px; }
+  p { margin: 12px 0; }
+  a { color: #7ab8ff; }
+</style>
+<p>
+  <select id="format">
+    <option value="hap">HAP</option>
+    <option value="hap-alpha">HAP Alpha</option>
+    <option value="hap-q" selected>HAP Q</option>
+    <option value="hap-q-alpha">HAP Q Alpha</option>
+  </select>
+  <button id="encode">Encode 90 frames</button>
+  <a id="download" hidden>Download .mov</a>
+  &nbsp; or play a HAP file: <input id="file" type="file" accept=".mov,.mp4,video/quicktime">
+</p>
+<canvas id="view" width="1280" height="720"></canvas>
+<p id="status"></p>
+<script type="module" src="./main.ts"></script>

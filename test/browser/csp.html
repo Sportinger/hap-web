@@ -1,0 +1,7 @@
+<!doctype html>
+<meta charset="utf-8">
+<!-- A page whose Content Security Policy forbids blob: workers. -->
+<meta http-equiv="Content-Security-Policy" content="worker-src 'self'">
+<title>hap-web browser checks, strict CSP</title>
+<pre id="log"></pre>
+<script type="module" src="./csp.ts"></script>

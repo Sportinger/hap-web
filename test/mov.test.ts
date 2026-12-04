@@ -26,6 +26,33 @@ describe('QuickTime writer and reader', () => {
     expect(reader.frameTime(2)).toBeCloseTo(0.08, 9);
   });
 
+  it('stores high sample rates and more than two channels', async () => {
+    const writer = new HapMovWriter({ format: 'hap', width: W, height: H, fps: 30 });
+    writer.addFrame(encodeHapFrame(synthFrame(W, H), W, H, 'hap'));
+    writer.setAudio({ samples: new Int16Array(9600 * 6), sampleRate: 96000, channels: 6 });
+    const reader = await HapMovReader.open(writer.finish());
+    expect(reader.info.audio).toEqual({ fourCC: 'lpcm', sampleRate: 96000, channels: 6 });
+  });
+
+  it('names the problem in corrupt or truncated movies', async () => {
+    const writer = new HapMovWriter({ format: 'hap', width: W, height: H, fps: 30 });
+    for (let i = 0; i < 3; i++) writer.addFrame(encodeHapFrame(synthFrame(W, H, i), W, H, 'hap'));
+    const movie = new Uint8Array(await writer.finish().arrayBuffer());
+    const stsz = movie.findIndex((_, i) => String.fromCharCode(...movie.subarray(i, i + 4)) === 'stsz');
+    expect(stsz).toBeGreaterThan(0);
+    const count = new DataView(movie.buffer, stsz + 12, 4);
+
+    const tooMany = movie.slice();
+    new DataView(tooMany.buffer, stsz + 12, 4).setUint32(0, count.getUint32(0) + 1000);
+    await expect(HapMovReader.open(tooMany)).rejects.toThrow(/MOV: the sample size table is truncated/);
+
+    const absurd = movie.slice();
+    new DataView(absurd.buffer, stsz + 12, 4).setUint32(0, 0xffffffff);
+    await expect(HapMovReader.open(absurd)).rejects.toThrow(/MOV: the video track claims/);
+
+    await expect(HapMovReader.open(movie.subarray(0, movie.length - 40))).rejects.toThrow(/^MOV: /);
+  });
+
   it('reads from an ArrayBuffer as well as a Blob', async () => {
     const writer = new HapMovWriter({ format: 'hap', width: W, height: H, fps: 30 });
     writer.addFrame(encodeHapFrame(synthFrame(W, H), W, H, 'hap'));

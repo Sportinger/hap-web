@@ -119,9 +119,19 @@ function readTrack(data: Uint8Array, trak: Atom): TrackTables | null {
   // Visual sample entry: width and height follow 24 bytes of fixed fields.
   const entryWidth = handler === 'vide' ? view.getUint16(entry + 32) : 0;
   const entryHeight = handler === 'vide' ? view.getUint16(entry + 34) : 0;
-  // Sound sample entry (version 0/1): channels, sample size, ..., 16.16 rate.
-  const channels = handler === 'soun' ? view.getUint16(entry + 24) : 0;
-  const sampleRate = handler === 'soun' ? view.getUint32(entry + 32) >>> 16 : 0;
+  let channels = 0;
+  let sampleRate = 0;
+  if (handler === 'soun') {
+    if (view.getUint16(entry + 16) === 2) {
+      // Version 2 sound description: 64-bit float rate, 32-bit channel count.
+      sampleRate = view.getFloat64(entry + 40);
+      channels = view.getUint32(entry + 48);
+    } else {
+      // Version 0/1: channels, sample size, ..., 16.16 rate.
+      channels = view.getUint16(entry + 24);
+      sampleRate = (view.getUint32(entry + 32) >>> 16) || timescale;
+    }
+  }
   return { handler, fourCC, timescale, entryWidth, entryHeight, channels, sampleRate, stbl };
 }
 
@@ -130,6 +140,13 @@ interface SampleTable {
   sizes: Uint32Array;
   /** Presentation start of each sample in timescale units, plus the end of the last one. */
   times: Float64Array;
+}
+
+// About 150 hours at 30 fps; more comes from a corrupt count.
+const MAX_SAMPLES = 1 << 24;
+
+function checkTable(atom: Atom, bytes: number, name: string): void {
+  if (atom.start + bytes > atom.end) throw new Error(`MOV: the ${name} table is truncated`);
 }
 
 function readSampleTable(data: Uint8Array, stbl: Atom): SampleTable {
@@ -145,10 +162,13 @@ function readSampleTable(data: Uint8Array, stbl: Atom): SampleTable {
 
   const constantSize = view.getUint32(stsz.start + 4);
   const count = view.getUint32(stsz.start + 8);
+  if (count > MAX_SAMPLES) throw new Error(`MOV: the video track claims ${count} frames (corrupt file?)`);
+  if (!constantSize) checkTable(stsz, 12 + count * 4, 'sample size');
   const sizes = new Uint32Array(count);
   for (let i = 0; i < count; i++) sizes[i] = constantSize || view.getUint32(stsz.start + 12 + i * 4);
 
   const chunkCount = view.getUint32((stco ?? co64)!.start + 4);
+  checkTable((stco ?? co64)!, 8 + chunkCount * (stco ? 4 : 8), 'chunk offset');
   const chunkOffsets = new Float64Array(chunkCount);
   for (let i = 0; i < chunkCount; i++) {
     chunkOffsets[i] = stco
@@ -157,12 +177,13 @@ function readSampleTable(data: Uint8Array, stbl: Atom): SampleTable {
   }
 
   const stscCount = view.getUint32(stsc.start + 4);
+  checkTable(stsc, 8 + stscCount * 12, 'sample-to-chunk');
   const offsets = new Float64Array(count);
   let sample = 0;
   for (let e = 0; e < stscCount && sample < count; e++) {
     const firstChunk = view.getUint32(stsc.start + 8 + e * 12) - 1;
     const perChunk = view.getUint32(stsc.start + 12 + e * 12);
-    const nextFirst = e + 1 < stscCount ? view.getUint32(stsc.start + 8 + (e + 1) * 12) - 1 : chunkCount;
+    const nextFirst = e + 1 < stscCount ? Math.min(chunkCount, view.getUint32(stsc.start + 8 + (e + 1) * 12) - 1) : chunkCount;
     for (let c = firstChunk; c < nextFirst && sample < count; c++) {
       let offset = chunkOffsets[c];
       for (let s = 0; s < perChunk && sample < count; s++) {
@@ -176,6 +197,7 @@ function readSampleTable(data: Uint8Array, stbl: Atom): SampleTable {
 
   const times = new Float64Array(count + 1);
   const sttsCount = view.getUint32(stts.start + 4);
+  checkTable(stts, 8 + sttsCount * 8, 'time-to-sample');
   let t = 0;
   let index = 0;
   for (let e = 0; e < sttsCount; e++) {
@@ -234,6 +256,16 @@ export class HapMovReader {
       throw new Error(sawFragments ? 'MOV: fragmented MP4 is not supported' : 'MOV: no moov atom, not a QuickTime or MP4 file');
     }
 
+    try {
+      return HapMovReader.fromMoov(moov, read);
+    } catch (error) {
+      // Reads past the end of an atom: the tables do not hold what their counts claim.
+      if (error instanceof RangeError) throw new Error(`MOV: the file is truncated or corrupt (${error.message})`);
+      throw error;
+    }
+  }
+
+  private static fromMoov(moov: Uint8Array, read: ReadRange): HapMovReader {
     const root: Atom = { type: 'moov', start: 8, end: moov.length };
     if (new DataView(moov.buffer).getUint32(0) === 1) root.start = 16;
     const tracks = childAtoms(moov, root.start, root.end)
@@ -241,10 +273,12 @@ export class HapMovReader {
       .map((trak) => readTrack(moov, trak))
       .filter((track): track is TrackTables => track !== null);
 
-    const video = tracks.find((track) => track.handler === 'vide');
-    if (!video) throw new Error('MOV: no video track');
-    const format = hapFormatFromFourCC(video.fourCC);
-    if (!format) throw new Error(`MOV: video codec '${video.fourCC}' is not HAP`);
+    const videos = tracks.filter((track) => track.handler === 'vide');
+    if (videos.length === 0) throw new Error('MOV: no video track');
+    // The first HAP track wins; other video tracks (a proxy, a thumbnail) are ignored.
+    const video = videos.find((track) => hapFormatFromFourCC(track.fourCC) !== undefined);
+    const format = video && hapFormatFromFourCC(video.fourCC);
+    if (!video || !format) throw new Error(`MOV: video codec '${videos[0].fourCC}' is not HAP`);
     const table = readSampleTable(moov, video.stbl);
     const frameCount = table.sizes.length;
     if (frameCount === 0) throw new Error('MOV: the video track has no frames');
